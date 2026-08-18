@@ -1,0 +1,59 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Restaurant staff are any authenticated Firebase Auth user.
+    // (Staff accounts are created manually in Firebase Console / Auth.)
+    function isRestaurantStaff() {
+      return isSignedIn();
+    }
+
+    match /restaurants/{restaurantId} {
+
+      // Anyone can read public group-order info (target, unlocked flag, etc.)
+      allow read: if true;
+
+      // Only authenticated restaurant staff can create/update restaurant settings.
+      allow create: if isRestaurantStaff();
+      allow update: if isRestaurantStaff();
+      allow delete: if false;
+
+      match /orders/{orderId} {
+
+        // Anyone can read orders (needed for live counts / hostel breakdown).
+        allow read: if true;
+
+        // Students can create a new order, but cannot set status,
+        // cannot claim to be "delivered" already, and cannot write
+        // any restaurant-only fields.
+        allow create: if
+          request.resource.data.status == 'Pending' &&
+          request.resource.data.studentName is string &&
+          request.resource.data.studentName.size() > 0 &&
+          request.resource.data.hostel is string &&
+          request.resource.data.roomNumber is string &&
+          request.resource.data.phone is string &&
+          request.resource.data.orderDetails is string &&
+          request.resource.data.orderDetails.size() > 0 &&
+          request.resource.data.createdAt != null &&
+          request.resource.data.updatedAt != null;
+
+        // Students can never update or delete an order (status changes,
+        // cancellations, etc. are restaurant-only actions).
+        allow update: if isRestaurantStaff();
+        allow delete: if isRestaurantStaff();
+      }
+
+      match /adjustments/{adjustmentId} {
+        // Manual adjustments are restaurant-only, both to read and write.
+        allow read: if isRestaurantStaff();
+        allow write: if isRestaurantStaff();
+      }
+    }
+  }
+}
